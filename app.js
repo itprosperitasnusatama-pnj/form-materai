@@ -114,7 +114,7 @@
       const r = await fetch(`${url}${sep}aksi=cek&k=${encodeURIComponent(aksesQr)}`, { signal: ctrl.signal, redirect: 'follow' });
       const d = await r.json();
       if (d && d.ok && (!d.wajib || d.valid)) return tampilForm();
-      if (d && d.ok) return tampilScan(aksesQr ? 'QR code yang dipakai sudah tidak berlaku. Silakan scan QR code terbaru di meja pengambilan materai.' : '');
+      if (d && d.ok) return tampilScan(d.pesan || (aksesQr ? 'QR code yang dipakai sudah tidak berlaku. Silakan scan QR code terbaru di meja pengambilan materai.' : ''));
       tampilForm();
     } catch {
       // jaringan bermasalah: tampilkan form, server tetap menolak kiriman tanpa kode yang benar

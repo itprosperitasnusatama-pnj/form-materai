@@ -43,7 +43,9 @@ const DEFAULTS = {
   rateLimitPerMenit: 30,
   trustCloudflare: true,        // pakai header CF-Connecting-IP untuk IP asli
   kodeSurat: 'PNJ-MTR',
-  kodeQr: '',                   // isi = form wajib dibuka lewat scan QR (link ?k=<kodeQr>)
+  kodeQr: '',                   // isi = perangkat di luar kantor bisa masuk lewat scan QR (link ?k=<kodeQr>)
+  ipKantor: ['auto'],           // IP publik kantor yang boleh buka form langsung lewat link. 'auto' = IP publik server ini
+  hanyaKantor: true,            // true = di luar IP kantor wajib kode QR (tanpa kodeQr = tertutup untuk luar kantor)
   zonaWaktu: 'Asia/Jakarta'
 };
 
@@ -62,6 +64,7 @@ function loadConfig() {
   if (!Number.isInteger(c.port) || c.port < 1 || c.port > 65535) fatal('port harus angka 1-65535');
   if (!Array.isArray(c.allowedOrigins) || !c.allowedOrigins.length) fatal('allowedOrigins wajib berisi minimal satu alamat');
   if (![',', ';', '\t'].includes(c.csvSeparator)) fatal('csvSeparator harus "," ";" atau "\\t"');
+  if (!Array.isArray(c.ipKantor)) fatal('ipKantor harus berupa daftar, contoh ["auto"] atau ["103.10.20.30"]');
   if (c.adminToken && String(c.adminToken).length < 16) fatal('adminToken minimal 16 karakter (atau kosongkan untuk mematikan ekspor lewat web)');
   return c;
 }
@@ -183,11 +186,55 @@ function entri(nomor, d, waktu, kode, kunci) {
   return { nomorSurat: nomor, tanggal: d.tanggal, nama: d.nama, keperluan: d.keperluan, jumlah: d.jumlah, waktu, kode, kunci };
 }
 
-// ---------- QR ----------
-function cekQr(k) {
-  if (!cfg.kodeQr) return { ok: true, wajib: false, valid: true };
+// ---------- akses: IP kantor atau kode QR ----------
+const https = require('node:https');
+const ipKantor = new Set(cfg.ipKantor.filter((x) => x !== 'auto').map((x) => String(x).trim()));
+let ipPublikServer = '';
+function ambilTeks(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'form-materai-server' } }, (r) => {
+      if (r.statusCode !== 200) { r.resume(); return reject(new Error(`HTTP ${r.statusCode}`)); }
+      let d = ''; r.setEncoding('utf8'); r.on('data', (c) => { d += c; if (d.length > 4096) req.destroy(); }); r.on('end', () => resolve(d));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+async function deteksiIpPublik() {
+  const sumber = [
+    ['https://cloudflare.com/cdn-cgi/trace', (t) => (t.match(/^ip=(.+)$/m) || [])[1]],
+    ['https://api.ipify.org', (t) => t.trim()]
+  ];
+  for (const [url, ambil] of sumber) {
+    try {
+      const ip = (ambil(await ambilTeks(url)) || '').trim();
+      if (/^[\d.]+$|^[\da-f:]+$/i.test(ip)) {
+        if (ip !== ipPublikServer) log('INFO', 'IP publik kantor terdeteksi', { ip });
+        ipPublikServer = ip; return;
+      }
+    } catch (e) { log('DEBUG', 'Gagal cek IP publik', { url, error: e.message }); }
+  }
+  log('WARN', 'IP publik server tidak terdeteksi; akses langsung dari kantor bergantung pada ipKantor manual');
+}
+if (cfg.ipKantor.includes('auto')) { deteksiIpPublik(); setInterval(deteksiIpPublik, 10 * 60000).unref(); }
+
+const normalIp = (ip) => String(ip || '').replace(/^::ffff:/, '');
+function ipPrivat(ip) {
+  return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip) || ip === '::1' || /^f[cd]/i.test(ip);
+}
+function dariKantor(req, ip) {
+  ip = normalIp(ip);
+  const lewatCloudflare = cfg.trustCloudflare && !!req.headers['cf-connecting-ip'];
+  if (!lewatCloudflare && ipPrivat(ip)) return true;              // langsung dari jaringan lokal
+  return ipKantor.has(ip) || (!!ipPublikServer && ip === ipPublikServer);
+}
+function cekQr(k, req, ip) {
+  if (dariKantor(req, ip)) return { ok: true, wajib: false, valid: true, kantor: true };
+  if (!cfg.hanyaKantor && !cfg.kodeQr) return { ok: true, wajib: false, valid: true };
+  if (!cfg.kodeQr) return { ok: true, wajib: true, valid: false, pesan: 'Form ini hanya bisa dibuka dari jaringan kantor PT Prosperitas Nusatama Jaya.' };
   const a = Buffer.from(String(k || '').toUpperCase()), b = Buffer.from(String(cfg.kodeQr).toUpperCase());
-  return { ok: true, wajib: true, valid: a.length === b.length && crypto.timingSafeEqual(a, b) };
+  const valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+  return { ok: true, wajib: true, valid, pesan: valid ? undefined : 'Dari luar jaringan kantor, form hanya bisa dibuka dengan scan QR code di meja pengambilan materai.' };
 }
 
 // ---------- CSV ----------
@@ -279,7 +326,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/pengambilan' && url.searchParams.get('aksi') === 'cek') {
-      return send(res, 200, cekQr(url.searchParams.get('k')));
+      return send(res, 200, cekQr(url.searchParams.get('k'), req, ip));
     }
 
     if (req.method === 'POST' && url.pathname === '/api/pengambilan') {
@@ -288,7 +335,8 @@ const server = http.createServer(async (req, res) => {
       try { body = JSON.parse(await readBody(req) || '{}'); }
       catch (e) { return send(res, e.status || 400, { ok: false, pesan: e.status === 413 ? 'Data terlalu besar.' : 'Data tidak valid.' }); }
       if (!body || typeof body !== 'object') return send(res, 400, { ok: false, pesan: 'Data tidak valid.' });
-      if (!cekQr(body.k).valid) { log('WARN', 'Kiriman tanpa kode QR yang benar', { ip }); return send(res, 403, { ok: false, perluScan: true, pesan: 'Akses form harus lewat scan QR code di meja pengambilan materai.' }); }
+      const akses = cekQr(body.k, req, ip);
+      if (!akses.valid) { log('WARN', 'Kiriman ditolak: bukan IP kantor dan kode QR salah', { ip }); return send(res, 403, { ok: false, perluScan: true, pesan: akses.pesan }); }
       const v = validate(body);
       if (v.errors) return send(res, 422, { ok: false, pesan: 'Periksa kembali isian form', kesalahan: v.errors });
       const dev = perangkat(body.perangkat);
@@ -313,7 +361,8 @@ server.headersTimeout = 10000;
 
 server.on('error', (e) => fatal(e.code === 'EADDRINUSE' ? `Port ${cfg.port} sudah dipakai program lain. Ganti "port" di konfigurasi.` : e.message));
 server.listen(cfg.port, cfg.host, () => {
-  log('INFO', 'Server berjalan', { alamat: `http://${cfg.host}:${cfg.port}`, data: cfg.dataDir, rekap: cfg.rekapCsv, origins: cfg.allowedOrigins });
+  log('INFO', 'Server berjalan', { alamat: `http://${cfg.host}:${cfg.port}`, data: cfg.dataDir, rekap: cfg.rekapCsv, origins: cfg.allowedOrigins,
+    ipKantor: cfg.ipKantor, hanyaKantor: cfg.hanyaKantor, wajibQrLuarKantor: !!cfg.kodeQr });
   tulisRekap();
 });
 

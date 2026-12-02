@@ -65,6 +65,9 @@ if (-not (Test-Path -LiteralPath $config)) {
         adminToken         = $token
         rateLimitPerMenit  = 30
         trustCloudflare    = $true
+        kodeQr             = ''
+        ipKantor           = @('auto')
+        hanyaKantor        = $true
     }
     [IO.File]::WriteAllText($config, ($isi | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "Konfigurasi dibuat: $config" -ForegroundColor Green

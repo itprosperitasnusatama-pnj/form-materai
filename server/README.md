@@ -42,6 +42,24 @@ Tidak ada port router yang dibuka. Server hanya mendengar di `127.0.0.1`, jadi t
    - Service: `HTTP` + `localhost:8080`
 5. Uji dari HP: buka `https://api-materai.prosperitasnusatama.com/api/health`. Harus muncul `"ok":true`.
 
+## Uji cepat tanpa domain (sementara)
+
+1. Unduh `cloudflared-windows-amd64.exe` dari https://github.com/cloudflare/cloudflared/releases/latest
+2. Di PowerShell (folder tempat file itu): `.\cloudflared-windows-amd64.exe tunnel --url http://localhost:8080`
+3. Salin alamat `https://....trycloudflare.com` yang muncul, kirim ke Help Desk IT untuk dipasang di `config.js`.
+   Jendela harus tetap terbuka. Alamat berganti setiap dijalankan ulang, jadi ini hanya untuk uji.
+
+## Siapa yang boleh mengisi
+
+| Dari mana | Hasil |
+|---|---|
+| Jaringan kantor (IP publik sama dengan server, termasuk HP di WiFi kantor) | Form langsung terbuka lewat link |
+| Luar kantor, scan QR dengan `kodeQr` yang benar | Form terbuka |
+| Luar kantor tanpa QR / link disalin | Ditolak |
+
+Atur di `config.json`: `ipKantor` (default `["auto"]` = IP publik server terdeteksi otomatis, bisa ditambah IP kantor lain),
+`kodeQr` (kosong = luar kantor tidak bisa sama sekali), `hanyaKantor` (`false` = semua orang boleh).
+
 ## C. Arahkan form ke server
 
 Di `config.js` repo `form-materai`, isi:

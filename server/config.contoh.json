@@ -11,5 +11,7 @@
   "adminToken": "GANTI-DENGAN-TEKS-ACAK-MINIMAL-16-KARAKTER",
   "rateLimitPerMenit": 30,
   "trustCloudflare": true,
-  "kodeQr": ""
+  "kodeQr": "",
+  "ipKantor": ["auto"],
+  "hanyaKantor": true
 }
