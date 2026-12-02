@@ -293,6 +293,40 @@ function tulisRekap() {
   }, 500);
 }
 
+// ---------- halaman form (diteruskan dari GitHub Pages) ----------
+const cacheHalaman = new Map();   // path -> { t, status, type, body }
+const CACHE_MS = 60 * 1000;
+function ambilHalaman(pathname) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(pathname.replace(/^\/+/, ''), cfg.formUrl);
+    const req = (target.protocol === 'http:' ? http : https).get(target, { timeout: 10000, headers: { 'User-Agent': 'form-materai-server' } }, (r) => {
+      const chunks = []; let size = 0;
+      r.on('data', (c) => { size += c.length; if (size > 5 * 1024 * 1024) req.destroy(new Error('terlalu besar')); else chunks.push(c); });
+      r.on('end', () => resolve({ t: Date.now(), status: r.statusCode, type: r.headers['content-type'] || 'application/octet-stream', body: Buffer.concat(chunks) }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+async function halamanForm(pathname, res) {
+  // hanya nama file sederhana; tolak path aneh
+  if (pathname.includes('..') || !/^\/[\w\-./]*$/.test(pathname)) return send(res, 404, { ok: false, pesan: 'Alamat tidak ditemukan.' });
+  const kunci = pathname === '/' ? '/index.html' : pathname;
+  let item = cacheHalaman.get(kunci);
+  if (!item || Date.now() - item.t > CACHE_MS) {
+    try {
+      const baru = await ambilHalaman(kunci === '/index.html' ? '/' : kunci);
+      if (baru.status === 200 || !item) { item = baru; if (cacheHalaman.size > 50) cacheHalaman.clear(); cacheHalaman.set(kunci, item); }
+    } catch (e) {
+      log('WARN', 'Gagal mengambil halaman form dari GitHub', { path: kunci, error: e.message });
+      if (!item) { res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Halaman form sedang tidak bisa dimuat. Coba lagi sebentar.'); }
+    }
+  }
+  if (item.status !== 200) return send(res, 404, { ok: false, pesan: 'Alamat tidak ditemukan.' });
+  res.writeHead(200, { 'Content-Type': item.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  res.end(item.body);
+}
+
 // ---------- HTTP ----------
 const hits = new Map();
 function rateLimited(ip) {
@@ -308,14 +342,17 @@ function clientIp(req) {
 }
 function cors(req, res) {
   const origin = req.headers.origin;
-  if (origin && cfg.allowedOrigins.includes(origin)) {
+  // Halaman yang dibuka lewat domain server sendiri (mis. form-materai.prosperitasnusatama.com) selalu diizinkan
+  const asalSendiri = !!origin && !!req.headers.host && (origin === `https://${req.headers.host}` || origin === `http://${req.headers.host}`);
+  const boleh = !origin || asalSendiri || cfg.allowedOrigins.includes(origin);
+  if (origin && boleh) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Token');
     res.setHeader('Access-Control-Max-Age', '600');
   }
-  return !origin || cfg.allowedOrigins.includes(origin);
+  return boleh;
 }
 function send(res, status, body) {
   const s = JSON.stringify(body);
@@ -346,14 +383,8 @@ const server = http.createServer(async (req, res) => {
     if (!cors(req, res)) { log('WARN', 'Origin ditolak', { origin: req.headers.origin, ip }); return send(res, 403, { ok: false, pesan: 'Asal permintaan tidak diizinkan.' }); }
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
-    // Alamat utama dibuka di browser: arahkan ke halaman form
-    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      const tujuan = new URL(cfg.formUrl);
-      url.searchParams.forEach((v, k) => tujuan.searchParams.set(k, v));
-      tujuan.searchParams.set('dari', 'domain');
-      res.writeHead(302, { Location: tujuan.href, 'Cache-Control': 'no-store' });  // ?k= dari QR ikut terbawa
-      return res.end();
-    }
+    // Halaman form ditampilkan langsung di domain server (isinya diambil dari GitHub Pages, jadi selalu versi terbaru)
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return halamanForm(url.pathname, res);
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return send(res, 200, { ok: true, layanan: 'form-materai', waktu: new Date().toISOString(), jumlahData: q.semua.all().length });

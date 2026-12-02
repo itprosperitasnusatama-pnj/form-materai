@@ -91,7 +91,7 @@
     const dari = u.searchParams.get('dari');
     try {
       if (k) sumber = 'qr';
-      else if (dari === 'domain') sumber = 'domain';
+      else if (dari === 'domain' || /prosperitasnusatama\.com$/i.test(location.hostname)) sumber = 'domain';
       else sumber = (sesi() && sesi().getItem('materai.sumber')) || 'github';
       sesi() && sesi().setItem('materai.sumber', sumber);
     } catch { /* abaikan */ }
