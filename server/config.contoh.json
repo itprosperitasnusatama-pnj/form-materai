@@ -14,5 +14,6 @@
   "trustCloudflare": true,
   "kodeQr": "",
   "ipKantor": ["auto"],
-  "hanyaKantor": true
+  "hanyaKantor": true,
+  "domainHanyaKantor": true
 }

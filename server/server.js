@@ -48,6 +48,7 @@ const DEFAULTS = {
   kodeQr: '',                   // isi = perangkat di luar kantor bisa masuk lewat scan QR (link ?k=<kodeQr>)
   ipKantor: ['auto'],           // IP publik kantor yang boleh buka form langsung lewat link. 'auto' = IP publik server ini
   hanyaKantor: true,            // true = di luar IP kantor wajib kode QR (tanpa kodeQr = tertutup untuk luar kantor)
+  domainHanyaKantor: true,      // true = halaman form di domain server hanya terbuka untuk IP kantor (luar kantor pakai QR -> GitHub)
   zonaWaktu: 'Asia/Jakarta'
 };
 
@@ -317,6 +318,11 @@ function ambilHalaman(pathname) {
     req.on('error', reject);
   });
 }
+const HALAMAN_BLOKIR = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Akses Ditolak</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2937;padding:16px}
+.k{max-width:420px;text-align:center;border:1px solid #e5e7eb;border-top:4px solid #10638F;border-radius:14px;padding:32px 24px}
+h1{font-size:22px;margin:0 0 10px;color:#10638F}p{margin:0;line-height:1.5;color:#4b5563}</style></head>
+<body><div class="k"><h1>Akses Ditolak</h1><p>Halaman ini hanya bisa dibuka dari jaringan kantor PT Prosperitas Nusatama Jaya.</p></div></body></html>`;
 async function halamanForm(pathname, res) {
   // hanya nama file sederhana; tolak path aneh
   if (pathname.includes('..') || !/^\/[\w\-./]*$/.test(pathname)) return send(res, 404, { ok: false, pesan: 'Alamat tidak ditemukan.' });
@@ -393,7 +399,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
     // Halaman form ditampilkan langsung di domain server (isinya diambil dari GitHub Pages, jadi selalu versi terbaru)
-    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return halamanForm(url.pathname, res);
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+      if (cfg.domainHanyaKantor && !dariKantor(req, ip)) {
+        log('INFO', 'Halaman domain diblokir: bukan IP kantor', { ip, p: url.pathname });
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(HALAMAN_BLOKIR);
+      }
+      return halamanForm(url.pathname, res);
+    }
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return send(res, 200, { ok: true, layanan: 'form-materai', waktu: new Date().toISOString(), jumlahData: q.semua.all().length });
