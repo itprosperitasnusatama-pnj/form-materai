@@ -5,7 +5,7 @@
  */
 var SHEET_NAME = 'Pengambilan';
 var HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Nilai (Rp)',
-              'Waktu Kirim', 'Waktu Revisi', 'Kode', 'Kunci Revisi'];
+              'Waktu Kirim', 'Waktu Revisi', 'Kode', 'Kunci Revisi', 'Perangkat', 'Ukuran Layar', 'User Agent'];
 var HARGA = 10000;
 var ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 var TZ = 'Asia/Jakarta';
@@ -27,8 +27,9 @@ function doPost(e) {
     if (!lock.tryLock(15000)) return json_({ ok: false, pesan: 'Server sibuk, coba lagi beberapa detik lagi.' });
     var sheet = sheet_();
 
-    if (body.aksi === 'revisi') return json_(revisi_(sheet, body, v.data));
-    return json_(baru_(sheet, v.data));
+    var dev = perangkat_(body.perangkat);
+    if (body.aksi === 'revisi') return json_(revisi_(sheet, body, v.data, dev));
+    return json_(baru_(sheet, v.data, dev));
   } catch (err) {
     console.error(err && err.stack || err);
     return json_({ ok: false, pesan: 'Terjadi kesalahan di server. Coba lagi.' });
@@ -37,7 +38,7 @@ function doPost(e) {
   }
 }
 
-function baru_(sheet, d) {
+function baru_(sheet, d, dev) {
   var tahun = d.tanggal.slice(0, 4);
   var bulan = Number(d.tanggal.slice(5, 7));
   var props = PropertiesService.getScriptProperties();
@@ -50,11 +51,11 @@ function baru_(sheet, d) {
   var kode = 'MT-' + Utilities.formatDate(now, TZ, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 6).toUpperCase();
   var kunci = Utilities.getUuid();
   sheet.appendRow([nomor, d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, d.jumlah * HARGA,
-                   now, '', kode, kunci]);
+                   now, '', kode, kunci, dev.perangkat, dev.layar, dev.ua]);
   return { ok: true, data: entri_(nomor, d, now.toISOString(), kode, kunci) };
 }
 
-function revisi_(sheet, body, d) {
+function revisi_(sheet, body, d, dev) {
   var kode = String(body.kode || ''), kunci = String(body.kunci || '');
   if (!kode || !kunci) return { ok: false, pesan: 'Data revisi tidak lengkap.' };
   var last = sheet.getLastRow();
@@ -67,6 +68,7 @@ function revisi_(sheet, body, d) {
       var r = i + 2;
       sheet.getRange(r, 2, 1, 5).setValues([[d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, d.jumlah * HARGA]]);
       sheet.getRange(r, 8).setValue(now);
+      sheet.getRange(r, 11, 1, 3).setValues([[dev.perangkat, dev.layar, dev.ua]]);
       return { ok: true, data: entri_(rows[i][0], d, now.toISOString(), kode, kunci) };
     }
   }
@@ -90,6 +92,12 @@ function validate_(b) {
   return Object.keys(errors).length ? { errors: errors } : { data: d };
 }
 
+function perangkat_(p) {
+  p = p || {};
+  var clip = function (v, n) { return safe_(String(v == null ? '' : v).replace(/[\u0000-\u001F]/g, ' ').slice(0, n)); };
+  return { perangkat: clip(p.perangkat, 150) || 'Tidak diketahui', layar: clip(p.layar, 20), ua: clip(p.ua, 400) };
+}
+
 function sheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(SHEET_NAME);
@@ -102,6 +110,13 @@ function sheet_() {
     sh.getRange('G:H').setNumberFormat('dd/mm/yyyy hh:mm');
     sh.getRange('F:F').setNumberFormat('"Rp"#,##0');
     sh.hideColumns(10); // Kunci Revisi
+    sh.hideColumns(13); // User Agent
+  }
+  // Sheet lama: tambahkan judul kolom yang belum ada (Perangkat, dst.)
+  if (sh.getLastColumn() < HEADER.length) {
+    sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER])
+      .setFontWeight('bold').setBackground('#10638F').setFontColor('#FFFFFF');
+    sh.hideColumns(13); // User Agent (detail teknis)
   }
   return sh;
 }

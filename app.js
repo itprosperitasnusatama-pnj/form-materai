@@ -17,6 +17,50 @@
   function note(el, kind, text) { if (!text) { el.hidden = true; return; } el.className = 'note' + (kind ? ' ' + kind : ''); el.textContent = text; el.hidden = false; }
   function store() { try { return window.localStorage; } catch { return null; } }
 
+  // ---------- info perangkat ----------
+  // Model HP Android diambil dari User-Agent Client Hints (Chrome/Edge/Samsung Internet).
+  // iPhone/iPad tidak memberi tahu model persisnya, jadi yang tercatat "iPhone" + versi iOS.
+  const MEREK = [[/^SM-|^GT-|^Galaxy/i, 'Samsung'], [/^CPH|^OPPO/i, 'OPPO'], [/^RMX/i, 'realme'], [/^V2\d{3}|^vivo/i, 'vivo'],
+    [/^Pixel/i, 'Google'], [/^Redmi|^POCO|^Mi |^M2\d{3}|^2\d{3}[A-Z0-9]{4,}/i, 'Xiaomi'], [/^Infinix|^X6\d{2}/i, 'Infinix'],
+    [/^TECNO/i, 'Tecno'], [/^ASUS|^ZS\d/i, 'ASUS'], [/^moto/i, 'Motorola'], [/^Nokia|^TA-/i, 'Nokia'], [/^LM-/i, 'LG'], [/^ELS-|^VOG-|^ANA-/i, 'Huawei']];
+  // iPhone tidak menyebut model, jadi ditebak dari ukuran layar (lebar x tinggi dalam titik).
+  const IPHONE = { '320x568': 'SE 1st/5s', '375x667': 'SE/6/7/8', '414x736': '6/7/8 Plus', '375x812': 'X/XS/11 Pro/12 mini/13 mini',
+    '414x896': 'XR/XS Max/11/11 Pro Max', '390x844': '12/13/14', '393x852': '14 Pro/15/15 Pro/16', '428x926': '12/13 Pro Max/14 Plus',
+    '430x932': '14 Pro Max/15 Plus/15 Pro Max/16 Plus', '402x874': '16 Pro', '440x956': '16 Pro Max' };
+  function merek(model) { for (const [re, m] of MEREK) if (re.test(model)) return m; return ''; }
+  async function infoPerangkat() {
+    const ua = navigator.userAgent || '';
+    let os = 'Tidak diketahui', model = '', browser = 'Browser lain';
+    const m = (re) => (ua.match(re) || [])[1];
+    if (/iPhone/.test(ua)) { const w = Math.min(screen.width, screen.height), h = Math.max(screen.width, screen.height); model = IPHONE[w + 'x' + h] ? 'iPhone ' + IPHONE[w + 'x' + h] : 'iPhone'; os = 'iOS ' + (m(/OS (\d+[_\d]*)/) || '').replace(/_/g, '.'); }
+    else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) { model = 'iPad'; os = 'iPadOS ' + ((m(/OS (\d+[_\d]*)/) || m(/Version\/([\d.]+)/) || '')).replace(/_/g, '.'); }
+    else if (/Android/.test(ua)) { os = 'Android ' + (m(/Android ([\d.]+)/) || ''); const raw = m(/Android [\d.]+; ([^;)]+?)(?: Build|\))/); if (raw && raw !== 'K') model = raw.trim(); }
+    else if (/Windows NT/.test(ua)) { os = 'Windows'; model = 'Komputer'; }
+    else if (/Mac OS X/.test(ua)) { os = 'macOS'; model = 'Mac'; }
+    else if (/CrOS/.test(ua)) { os = 'ChromeOS'; model = 'Chromebook'; }
+    else if (/Linux/.test(ua)) { os = 'Linux'; model = 'Komputer'; }
+    if (/EdgA?\//.test(ua)) browser = 'Edge';
+    else if (/SamsungBrowser/.test(ua)) browser = 'Samsung Internet';
+    else if (/OPR\//.test(ua)) browser = 'Opera';
+    else if (/FxiOS|Firefox\//.test(ua)) browser = 'Firefox';
+    else if (/CriOS|Chrome\//.test(ua)) browser = 'Chrome';
+    else if (/Safari\//.test(ua)) browser = 'Safari';
+    if (/FBAN|FBAV|Instagram|Line\//.test(ua)) browser += ' (dalam aplikasi)';
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        const h = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']);
+        if (h.model) model = h.model;
+        if (h.platformVersion && /Android/.test(os)) os = 'Android ' + h.platformVersion.split('.')[0];
+        if (h.platformVersion && os === 'Windows') os = Number(h.platformVersion.split('.')[0]) >= 13 ? 'Windows 11' : 'Windows 10';
+      }
+    } catch { /* tidak didukung */ }
+    if (/Android/.test(os) && !model) model = 'HP Android';
+    const b = merek(model);
+    const namaModel = b && !model.toLowerCase().startsWith(b.toLowerCase()) ? `${b} ${model}` : model;
+    const layar = `${screen.width}x${screen.height}`;
+    return { perangkat: [namaModel, os.trim(), browser].filter(Boolean).join(' · '), layar, ua: ua.slice(0, 400) };
+  }
+
   async function kirim(payload) {
     if (!cfg.scriptUrl) throw new Error('Alamat penyimpanan belum diatur. Hubungi Help Desk IT.');
     const ctrl = new AbortController();
@@ -121,7 +165,9 @@
     const btn = $('submitBtn'); btn.disabled = true; btn.textContent = 'Menyimpan...';
     const revisi = !!editing;
     try {
+      const perangkat = await infoPerangkat();
       const payload = revisi ? Object.assign({ aksi: 'revisi', kode: editing.kode, kunci: editing.kunci }, d) : Object.assign({ aksi: 'baru' }, d);
+      payload.perangkat = perangkat;
       const res = await kirim(payload);
       try { store() && store().setItem('materai.nama', d.nama); } catch { /* abaikan */ }
       note($('formNote'), '', '');
