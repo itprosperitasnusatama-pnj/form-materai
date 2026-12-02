@@ -13,7 +13,35 @@ var TZ = 'Asia/Jakarta';
 function doGet(e) {
   var q = (e && e.parameter) || {};
   if (q.aksi === 'ekspor') return ekspor_(q.token);
+  if (q.aksi === 'cek') return json_(cekQr_(q.k));
   return json_({ ok: true, layanan: 'form-materai', waktu: new Date().toISOString() });
+}
+
+var FORM_URL = 'https://itprosperitasnusatama-pnj.github.io/form-materai/';
+
+/**
+ * Wajib scan QR. Jalankan dari editor (pilih buatKodeQr lalu Run).
+ * Execution log menampilkan link poster QR untuk dicetak. Menjalankan lagi = kode lama (QR lama) tidak berlaku.
+ */
+function buatKodeQr() {
+  var abjad = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', kode = '';
+  var acak = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Date.now());
+  for (var i = 0; i < 12; i++) kode += abjad.charAt((acak[i] + 256) % abjad.length);
+  PropertiesService.getScriptProperties().setProperty('KODE_QR', kode);
+  console.log('Kode QR baru: ' + kode);
+  console.log('Link form di dalam QR: ' + FORM_URL + '?k=' + kode);
+  console.log('Buka untuk cetak poster QR: ' + FORM_URL + 'qr.html#k=' + kode);
+  return kode;
+}
+/** Mematikan kewajiban scan QR (form bisa dibuka tanpa QR lagi). */
+function matikanKodeQr() {
+  PropertiesService.getScriptProperties().deleteProperty('KODE_QR');
+  console.log('Wajib scan QR dimatikan.');
+}
+function cekQr_(k) {
+  var benar = PropertiesService.getScriptProperties().getProperty('KODE_QR');
+  if (!benar) return { ok: true, wajib: false, valid: true };
+  return { ok: true, wajib: true, valid: String(k || '').toUpperCase() === benar };
 }
 
 /**
@@ -45,6 +73,8 @@ function doPost(e) {
     var body;
     try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
     catch (err) { return json_({ ok: false, pesan: 'Data tidak valid' }); }
+
+    if (!cekQr_(body.k).valid) return json_({ ok: false, perluScan: true, pesan: 'Akses form harus lewat scan QR code di meja pengambilan materai.' });
 
     var v = validate_(body);
     if (v.errors) return json_({ ok: false, pesan: 'Periksa kembali isian form', kesalahan: v.errors });

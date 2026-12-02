@@ -78,6 +78,10 @@ body{background-color:var(--bg);background-image:linear-gradient(var(--grid) 1px
 @media (max-width:420px){.chip-status{display:none}}
 /* Layar selesai */
 .done{text-align:center}
+.gate{text-align:center}
+.gate-cek{color:var(--muted);padding:48px 0;font-size:15px}
+.gate-icon{width:84px;height:84px;margin:12px auto 18px;border-radius:22px;display:grid;place-items:center;background:#E8F1F6;color:#10638F}
+.gate-icon svg{width:48px;height:48px}
 .seal-art{position:relative;width:132px;height:132px;margin:4px auto 18px}
 .seal-art .ring{position:absolute;inset:0;border-radius:50%;background:var(--brand-soft)}
 .seal-art .ring::after{content:"";position:absolute;inset:10px;border-radius:50%;border:1.5px dashed #B8D0E0}
@@ -219,7 +223,17 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding-block:8px 24p
   <!-- FORM -->
   <section id="view-form" class="sheet">
     <div class="sheet-card">
-      <div id="formPane">
+      <div id="gatePane" class="gate">
+        <div id="gateCek" class="gate-cek">Memeriksa akses…</div>
+        <div id="gateScan" hidden>
+          <div class="gate-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4" rx=".5"/><rect x="13" y="7" width="4" height="4" rx=".5"/><rect x="7" y="13" width="4" height="4" rx=".5"/><path d="M13 13h4v4"/></svg></div>
+          <h1>Scan QR Code</h1>
+          <p class="lede" id="gateText">Form pengambilan materai hanya bisa dibuka dengan scan QR code yang tertempel di meja pengambilan materai.</p>
+          <p class="help">Butuh bantuan? Hubungi Help Desk IT.</p>
+        </div>
+      </div>
+
+      <div id="formPane" hidden>
         <div class="eyebrow">Formulir Internal</div>
         <h1>Form Pengambilan Materai</h1>
         <p class="lede">Isi data pengambilan materai.</p>

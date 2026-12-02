@@ -10,5 +10,6 @@
   "csvSeparator": ";",
   "adminToken": "GANTI-DENGAN-TEKS-ACAK-MINIMAL-16-KARAKTER",
   "rateLimitPerMenit": 30,
-  "trustCloudflare": true
+  "trustCloudflare": true,
+  "kodeQr": ""
 }

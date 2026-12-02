@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Poster QR Materai</title>
+<style>
+:root{--brand:#10638F;--fg:#14212B;--muted:#5B6B76;--line:#DCE4EA;--bg:#F4F7F9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.tools{max-width:620px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.tools label{font-weight:600;font-size:14px}
+.tools input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{appearance:none;border:0;border-radius:10px;min-height:44px;padding:0 18px;font:inherit;font-weight:600;cursor:pointer;background:var(--brand);color:#fff}
+button.ghost{background:#fff;color:var(--brand);border:1px solid var(--line)}
+.msg{font-size:14px;color:#B42318;min-height:1em}
+.hint{font-size:13px;color:var(--muted)}
+.poster{width:min(148mm,100% - 32px);aspect-ratio:148/210;margin:8px auto 32px;background:#fff;border:1px solid var(--line);border-radius:12px;
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:9mm 8mm 7mm;text-align:center}
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{height:40px}
+.brand b{display:block;letter-spacing:.14em;font-size:15px;color:var(--brand);text-align:left}
+.brand span{display:block;letter-spacing:.24em;font-size:10px;color:var(--muted);text-align:left}
+.poster h1{margin:0;font-size:clamp(20px,6vw,30px);line-height:1.15}
+.poster p{margin:6px 0 0;color:var(--muted);font-size:clamp(12px,3.4vw,15px)}
+.qr{width:78%;aspect-ratio:1;padding:4%;border:3px solid var(--brand);border-radius:18px}
+.qr svg{width:100%;height:100%;display:block}
+.steps{font-size:clamp(11px,3vw,13px);color:var(--fg)}
+.foot{font-size:11px;color:var(--muted)}
+.empty{color:var(--muted);font-size:14px;display:grid;place-items:center;width:100%;height:100%}
+@media print{
+  @page{size:A5 portrait;margin:0}
+  body{background:#fff}
+  .tools{display:none}
+  .poster{width:148mm;height:210mm;margin:0;border:0;border-radius:0;aspect-ratio:auto}
+}
+</style>
+</head>
+<body>
+<div class="tools">
+  <label for="link">Link form dari Apps Script (berisi ?k=)</label>
+  <input id="link" type="url" placeholder="https://itprosperitasnusatama-pnj.github.io/form-materai/?k=XXXX" autocomplete="off" spellcheck="false">
+  <div class="row"><button type="button" id="buat" class="ghost">Buat QR</button><button type="button" id="cetak">Cetak poster</button></div>
+  <div class="msg" id="msg"></div>
+  <div class="hint">Cetak di kertas A5 (atau A4, pilih "Fit to page"). Uji dulu dengan scan dari HP sebelum ditempel.</div>
+</div>
+
+<div class="poster" id="poster">
+  <div class="brand"><img src="logo-mark.png" alt=""><div><b>PROSPERITAS</b><span>NUSATAMA JAYA</span></div></div>
+  <div><h1>Form Pengambilan Materai</h1><p>Scan QR code ini untuk mengisi form</p></div>
+  <div class="qr" id="qr"><div class="empty">QR muncul di sini</div></div>
+  <div class="steps">1. Buka kamera HP &nbsp; 2. Arahkan ke QR &nbsp; 3. Ketuk link yang muncul</div>
+  <div class="foot">Help Desk IT · Prosperitas Nusatama Jaya</div>
+</div>
+
+<script src="vendor/qrcode.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var BASE = location.origin + location.pathname.replace(/qr\.html$/, '');
+
+  function linkDari(input) {
+    var s = String(input || '').trim();
+    if (!s) return null;
+    if (/^[A-Za-z0-9]{6,64}$/.test(s)) return BASE + '?k=' + s.toUpperCase();   // hanya kode
+    try {
+      var u = new URL(s);
+      if (!u.searchParams.get('k')) return null;
+      return u.href;
+    } catch (e) { return null; }
+  }
+
+  function gambar(link) {
+    $('msg').textContent = '';
+    if (!link) { $('msg').textContent = 'Link harus berisi kode QR (?k=...). Jalankan buatKodeQr di Apps Script untuk mendapatkannya.'; return false; }
+    try {
+      var qr = qrcode(0, 'M');
+      qr.addData(link);
+      qr.make();
+      $('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
+      return true;
+    } catch (e) {
+      $('msg').textContent = 'QR gagal dibuat: ' + e.message;
+      return false;
+    }
+  }
+
+  // Kode bisa dibawa lewat hash (#k=XXXX) supaya tidak pernah terkirim ke server mana pun.
+  var h = new URLSearchParams(location.hash.slice(1)).get('k');
+  if (h) { $('link').value = BASE + '?k=' + h.toUpperCase(); gambar($('link').value); history.replaceState(null, '', location.pathname); }
+
+  $('buat').addEventListener('click', function () { gambar(linkDari($('link').value)); });
+  $('link').addEventListener('keydown', function (e) { if (e.key === 'Enter') gambar(linkDari($('link').value)); });
+  $('cetak').addEventListener('click', function () {
+    if (!$('qr').querySelector('svg') && !gambar(linkDari($('link').value))) return;
+    window.print();
+  });
+})();
+</script>
+</body>
+</html>

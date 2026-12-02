@@ -79,6 +79,49 @@
     return { perangkat: [namaModel, os.trim(), browser].filter(Boolean).join(' · '), layar, ua: ua.slice(0, 400) };
   }
 
+  // ---------- wajib scan QR ----------
+  // QR berisi ?k=<kode>. Kode disimpan di tab ini lalu dihapus dari address bar,
+  // jadi link yang disalin dari browser tidak membawa kodenya. Pengecekan sebenarnya di server.
+  function sesi() { try { return window.sessionStorage; } catch { return null; } }
+  let aksesQr = '';
+  (function ambilKode() {
+    const u = new URL(location.href);
+    const k = (u.searchParams.get('k') || '').trim();
+    if (k) {
+      aksesQr = k.slice(0, 64);
+      try { sesi() && sesi().setItem('materai.k', aksesQr); } catch { /* abaikan */ }
+      u.searchParams.delete('k');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    } else {
+      try { aksesQr = (sesi() && sesi().getItem('materai.k')) || ''; } catch { aksesQr = ''; }
+    }
+  })();
+  function tampilScan(pesan) {
+    try { sesi() && sesi().removeItem('materai.k'); } catch { /* abaikan */ }
+    $('formPane').hidden = true; $('donePane').hidden = true;
+    $('gateCek').hidden = true; $('gateScan').hidden = false; $('gatePane').hidden = false;
+    if (pesan) $('gateText').textContent = pesan;
+    window.scrollTo({ top: 0 });
+  }
+  function tampilForm() { $('gatePane').hidden = true; $('formPane').hidden = false; }
+  async function cekAkses() {
+    const url = cfg.apiUrl || cfg.scriptUrl;
+    if (!url) return tampilForm();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const sep = url.includes('?') ? '&' : '?';
+      const r = await fetch(`${url}${sep}aksi=cek&k=${encodeURIComponent(aksesQr)}`, { signal: ctrl.signal, redirect: 'follow' });
+      const d = await r.json();
+      if (d && d.ok && (!d.wajib || d.valid)) return tampilForm();
+      if (d && d.ok) return tampilScan(aksesQr ? 'QR code yang dipakai sudah tidak berlaku. Silakan scan QR code terbaru di meja pengambilan materai.' : '');
+      tampilForm();
+    } catch {
+      // jaringan bermasalah: tampilkan form, server tetap menolak kiriman tanpa kode yang benar
+      tampilForm();
+    } finally { clearTimeout(timer); }
+  }
+
   async function kirim(payload) {
     const url = cfg.apiUrl || cfg.scriptUrl;
     if (!url) throw new Error('Alamat penyimpanan belum diatur. Hubungi Help Desk IT.');
@@ -93,6 +136,7 @@
     } finally { clearTimeout(timer); }
     let data = null;
     try { data = await res.json(); } catch { /* bukan JSON */ }
+    if (data && data.perluScan) { tampilScan(data.pesan); const e = new Error(data.pesan); e.diam = true; throw e; }
     if (data && data.ok === false) { const e = new Error(data.pesan || 'Gagal menyimpan.'); e.details = data.kesalahan; throw e; }
     if (!res.ok || !data) throw new Error('Server membalas tidak terduga. Coba lagi.');
     if (!data.ok) { const e = new Error(data.pesan || 'Gagal menyimpan.'); e.details = data.kesalahan; throw e; }
@@ -182,6 +226,7 @@
       const perangkat = await infoPerangkat();
       const payload = revisi ? Object.assign({ aksi: 'revisi', kode: editing.kode, kunci: editing.kunci }, d) : Object.assign({ aksi: 'baru' }, d);
       payload.perangkat = perangkat;
+      payload.k = aksesQr;
       const res = await kirim(payload);
       try { store() && store().setItem('materai.nama', d.nama); } catch { /* abaikan */ }
       note($('formNote'), '', '');
@@ -196,6 +241,7 @@
     }
   });
 
-  if (!cfg.scriptUrl) note($('formNote'), '', 'Mode uji: alamat penyimpanan belum diatur, form belum bisa mengirim.');
+  if (!cfg.apiUrl && !cfg.scriptUrl) note($('formNote'), '', 'Mode uji: alamat penyimpanan belum diatur, form belum bisa mengirim.');
+  cekAkses();
  
 })();

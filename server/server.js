@@ -43,6 +43,7 @@ const DEFAULTS = {
   rateLimitPerMenit: 30,
   trustCloudflare: true,        // pakai header CF-Connecting-IP untuk IP asli
   kodeSurat: 'PNJ-MTR',
+  kodeQr: '',                   // isi = form wajib dibuka lewat scan QR (link ?k=<kodeQr>)
   zonaWaktu: 'Asia/Jakarta'
 };
 
@@ -182,6 +183,13 @@ function entri(nomor, d, waktu, kode, kunci) {
   return { nomorSurat: nomor, tanggal: d.tanggal, nama: d.nama, keperluan: d.keperluan, jumlah: d.jumlah, waktu, kode, kunci };
 }
 
+// ---------- QR ----------
+function cekQr(k) {
+  if (!cfg.kodeQr) return { ok: true, wajib: false, valid: true };
+  const a = Buffer.from(String(k || '').toUpperCase()), b = Buffer.from(String(cfg.kodeQr).toUpperCase());
+  return { ok: true, wajib: true, valid: a.length === b.length && crypto.timingSafeEqual(a, b) };
+}
+
 // ---------- CSV ----------
 const HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Waktu Kirim', 'Perangkat', 'User Agent'];
 function csvCell(v, sep) {
@@ -270,12 +278,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, layanan: 'form-materai', waktu: new Date().toISOString(), jumlahData: q.semua.all().length });
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/pengambilan' && url.searchParams.get('aksi') === 'cek') {
+      return send(res, 200, cekQr(url.searchParams.get('k')));
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/pengambilan') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, pesan: 'Terlalu banyak kiriman. Tunggu sebentar lalu coba lagi.' });
       let body;
       try { body = JSON.parse(await readBody(req) || '{}'); }
       catch (e) { return send(res, e.status || 400, { ok: false, pesan: e.status === 413 ? 'Data terlalu besar.' : 'Data tidak valid.' }); }
       if (!body || typeof body !== 'object') return send(res, 400, { ok: false, pesan: 'Data tidak valid.' });
+      if (!cekQr(body.k).valid) { log('WARN', 'Kiriman tanpa kode QR yang benar', { ip }); return send(res, 403, { ok: false, perluScan: true, pesan: 'Akses form harus lewat scan QR code di meja pengambilan materai.' }); }
       const v = validate(body);
       if (v.errors) return send(res, 422, { ok: false, pesan: 'Periksa kembali isian form', kesalahan: v.errors });
       const dev = perangkat(body.perangkat);
