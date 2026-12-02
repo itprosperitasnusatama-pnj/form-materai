@@ -38,6 +38,7 @@ const DEFAULTS = {
   allowedOrigins: ['https://itprosperitasnusatama-pnj.github.io'],
   dataDir: './data',
   rekapCsv: '',                 // kosong = <dataDir>\Rekap-Materai.csv
+  salinanCsv: [],               // salinan rekap ke folder lain, mis. ["D:\\HR PNJ\\Rekap Materai\\Rekap-Materai.csv"]
   csvSeparator: ';',            // Excel berbahasa Indonesia memakai ";"
   adminToken: '',
   rateLimitPerMenit: 30,
@@ -61,6 +62,8 @@ function loadConfig() {
   const base = path.dirname(CONFIG_PATH);
   c.dataDir = path.resolve(base, c.dataDir);
   c.rekapCsv = c.rekapCsv ? path.resolve(base, c.rekapCsv) : path.join(c.dataDir, 'Rekap-Materai.csv');
+  if (!Array.isArray(c.salinanCsv)) fatal('salinanCsv harus berupa daftar alamat file');
+  c.salinanCsv = c.salinanCsv.map((f) => path.resolve(base, String(f)));
   if (!Number.isInteger(c.port) || c.port < 1 || c.port > 65535) fatal('port harus angka 1-65535');
   if (!Array.isArray(c.allowedOrigins) || !c.allowedOrigins.length) fatal('allowedOrigins wajib berisi minimal satu alamat');
   if (![',', ';', '\t'].includes(c.csvSeparator)) fatal('csvSeparator harus "," ";" atau "\\t"');
@@ -74,6 +77,7 @@ const cfg = loadConfig();
 fs.mkdirSync(cfg.dataDir, { recursive: true });
 fs.mkdirSync(path.join(cfg.dataDir, 'logs'), { recursive: true });
 fs.mkdirSync(path.dirname(cfg.rekapCsv), { recursive: true });
+for (const f of cfg.salinanCsv) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); } catch (e) { console.error(`[WARN] Folder salinan tidak bisa dibuat (${f}): ${e.message}`); } }
 
 // ---------- log ----------
 function log(level, msg, extra) {
@@ -250,21 +254,31 @@ function buatCsv(sep) {
   return '\uFEFF' + [HEADER, ...rows].map((r) => r.map((v) => csvCell(v, sep)).join(sep)).join('\r\n') + '\r\n';
 }
 let csvTimer = null;
+const csvGagal = new Set();
+function tulisFile(target, isi) {
+  const tmp = target + '.tmp';
+  try {
+    fs.writeFileSync(tmp, isi);
+    fs.renameSync(tmp, target);
+    return true;
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { /* tidak ada */ }
+    // biasanya karena file sedang dibuka di Excel
+    log('WARN', 'Rekap CSV belum bisa ditulis, dicoba lagi 30 detik', { file: target, error: e.message });
+    return false;
+  }
+}
 function tulisRekap() {
   // digabung (debounce) supaya kiriman beruntun tidak menulis file berkali-kali
   clearTimeout(csvTimer);
   csvTimer = setTimeout(() => {
-    const tmp = cfg.rekapCsv + '.tmp';
-    try {
-      fs.writeFileSync(tmp, buatCsv(cfg.csvSeparator));
-      fs.renameSync(tmp, cfg.rekapCsv);
-      log('DEBUG', 'Rekap CSV diperbarui', { file: cfg.rekapCsv });
-    } catch (e) {
-      // biasanya karena file sedang dibuka di Excel; dicoba lagi 30 detik kemudian
-      log('WARN', 'Rekap CSV belum bisa ditulis, dicoba lagi 30 detik', { error: e.message });
-      try { fs.unlinkSync(tmp); } catch { /* tidak ada */ }
-      setTimeout(tulisRekap, 30000);
+    const isi = buatCsv(cfg.csvSeparator);
+    let gagal = false;
+    for (const target of [cfg.rekapCsv, ...cfg.salinanCsv]) {
+      if (tulisFile(target, isi)) { csvGagal.delete(target); log('DEBUG', 'Rekap CSV diperbarui', { file: target }); }
+      else { csvGagal.add(target); gagal = true; }
     }
+    if (gagal) setTimeout(tulisRekap, 30000);
   }, 500);
 }
 
@@ -361,7 +375,7 @@ server.headersTimeout = 10000;
 
 server.on('error', (e) => fatal(e.code === 'EADDRINUSE' ? `Port ${cfg.port} sudah dipakai program lain. Ganti "port" di konfigurasi.` : e.message));
 server.listen(cfg.port, cfg.host, () => {
-  log('INFO', 'Server berjalan', { alamat: `http://${cfg.host}:${cfg.port}`, data: cfg.dataDir, rekap: cfg.rekapCsv, origins: cfg.allowedOrigins,
+  log('INFO', 'Server berjalan', { alamat: `http://${cfg.host}:${cfg.port}`, data: cfg.dataDir, rekap: cfg.rekapCsv, salinan: cfg.salinanCsv, origins: cfg.allowedOrigins,
     ipKantor: cfg.ipKantor, hanyaKantor: cfg.hanyaKantor, wajibQrLuarKantor: !!cfg.kodeQr });
   tulisRekap();
 });

@@ -7,6 +7,7 @@
   ],
   "dataDir": "D:\\DataMaterai",
   "rekapCsv": "D:\\DataMaterai\\Rekap-Materai.csv",
+  "salinanCsv": ["D:\\HR PNJ\\Rekap Materai\\Rekap-Materai.csv"],
   "csvSeparator": ";",
   "adminToken": "GANTI-DENGAN-TEKS-ACAK-MINIMAL-16-KARAKTER",
   "rateLimitPerMenit": 30,
