@@ -10,8 +10,33 @@ var KOLOM_LAMA = ['Nilai (Rp)', 'Waktu Revisi', 'Kode', 'Kunci Revisi', 'Ukuran 
 var ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 var TZ = 'Asia/Jakarta';
 
-function doGet() {
+function doGet(e) {
+  var q = (e && e.parameter) || {};
+  if (q.aksi === 'ekspor') return ekspor_(q.token);
   return json_({ ok: true, layanan: 'form-materai', waktu: new Date().toISOString() });
+}
+
+/**
+ * Jalankan SEKALI dari editor (pilih buatTokenEkspor lalu Run).
+ * Token muncul di Execution log; salin ke sinkron-materai.json di Windows Server.
+ */
+function buatTokenEkspor() {
+  var token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  PropertiesService.getScriptProperties().setProperty('TOKEN_EKSPOR', token);
+  console.log('Token ekspor baru: ' + token);
+  return token;
+}
+
+// Ekspor seluruh sheet sebagai CSV untuk disalin ke Windows Server.
+function ekspor_(token) {
+  var benar = PropertiesService.getScriptProperties().getProperty('TOKEN_EKSPOR');
+  if (!benar || String(token || '') !== benar) return json_({ ok: false, pesan: 'Token ekspor salah atau belum dibuat.' });
+  var sh = sheet_();
+  var rows = sh.getLastRow() > 0 ? sh.getRange(1, 1, sh.getLastRow(), HEADER.length).getDisplayValues() : [HEADER];
+  var csv = rows.map(function (r) {
+    return r.map(function (v) { v = String(v); return /[",\r\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
+  }).join('\r\n');
+  return ContentService.createTextOutput(csv).setMimeType(ContentService.MimeType.CSV);
 }
 
 function doPost(e) {
