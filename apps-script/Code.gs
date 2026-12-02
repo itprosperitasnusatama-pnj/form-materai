@@ -4,9 +4,9 @@
  * Sheet "Pengambilan" dibuat otomatis pada kiriman pertama.
  */
 var SHEET_NAME = 'Pengambilan';
-var HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Nilai (Rp)',
-              'Waktu Kirim', 'Waktu Revisi', 'Kode', 'Kunci Revisi', 'Perangkat', 'Ukuran Layar', 'User Agent'];
-var HARGA = 10000;
+var HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Waktu Kirim', 'Perangkat', 'User Agent'];
+// Kolom lama yang dibuang dari sheet. Kode & kunci revisi kini disimpan di Script Properties.
+var KOLOM_LAMA = ['Nilai (Rp)', 'Waktu Revisi', 'Kode', 'Kunci Revisi', 'Ukuran Layar'];
 var ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 var TZ = 'Asia/Jakarta';
 
@@ -50,26 +50,27 @@ function baru_(sheet, d, dev) {
   var now = new Date();
   var kode = 'MT-' + Utilities.formatDate(now, TZ, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 6).toUpperCase();
   var kunci = Utilities.getUuid();
-  sheet.appendRow([nomor, d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, d.jumlah * HARGA,
-                   now, '', kode, kunci, dev.perangkat, dev.layar, dev.ua]);
+  props.setProperty('rev_' + kode, JSON.stringify({ nomor: nomor, kunci: kunci }));
+  sheet.appendRow([nomor, d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, now, dev.perangkat, dev.ua]);
   return { ok: true, data: entri_(nomor, d, now.toISOString(), kode, kunci) };
 }
 
 function revisi_(sheet, body, d, dev) {
   var kode = String(body.kode || ''), kunci = String(body.kunci || '');
   if (!kode || !kunci) return { ok: false, pesan: 'Data revisi tidak lengkap.' };
+  var simpan = PropertiesService.getScriptProperties().getProperty('rev_' + kode);
+  if (!simpan) return { ok: false, pesan: 'Data yang direvisi tidak ditemukan.' };
+  simpan = JSON.parse(simpan);
+  if (simpan.kunci !== kunci) return { ok: false, pesan: 'Revisi ditolak: kunci tidak cocok.' };
   var last = sheet.getLastRow();
   if (last < 2) return { ok: false, pesan: 'Data yang direvisi tidak ditemukan.' };
-  var rows = sheet.getRange(2, 1, last - 1, HEADER.length).getValues();
-  for (var i = 0; i < rows.length; i++) {
-    if (rows[i][8] === kode) {
-      if (rows[i][9] !== kunci) return { ok: false, pesan: 'Revisi ditolak: kunci tidak cocok.' };
-      var now = new Date();
+  var nomor = sheet.getRange(2, 1, last - 1, 1).getDisplayValues();
+  for (var i = 0; i < nomor.length; i++) {
+    if (nomor[i][0] === simpan.nomor) {
       var r = i + 2;
-      sheet.getRange(r, 2, 1, 5).setValues([[d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, d.jumlah * HARGA]]);
-      sheet.getRange(r, 8).setValue(now);
-      sheet.getRange(r, 11, 1, 3).setValues([[dev.perangkat, dev.layar, dev.ua]]);
-      return { ok: true, data: entri_(rows[i][0], d, now.toISOString(), kode, kunci) };
+      sheet.getRange(r, 2, 1, 4).setValues([[d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah]]);
+      sheet.getRange(r, 7, 1, 2).setValues([[dev.perangkat, dev.ua]]);
+      return { ok: true, data: entri_(simpan.nomor, d, new Date().toISOString(), kode, kunci) };
     }
   }
   return { ok: false, pesan: 'Data yang direvisi tidak ditemukan. Mungkin sudah dihapus admin.' };
@@ -105,20 +106,47 @@ function sheet_() {
     sh = ss.insertSheet(SHEET_NAME);
     sh.appendRow(HEADER);
     sh.setFrozenRows(1);
-    sh.getRange(1, 1, 1, HEADER.length).setFontWeight('bold').setBackground('#10638F').setFontColor('#FFFFFF');
-    sh.getRange('B:B').setNumberFormat('@');
-    sh.getRange('G:H').setNumberFormat('dd/mm/yyyy hh:mm');
-    sh.getRange('F:F').setNumberFormat('"Rp"#,##0');
-    sh.hideColumns(10); // Kunci Revisi
-    sh.hideColumns(13); // User Agent
+    gayaHeader_(sh);
+    return sh;
   }
-  // Sheet lama: tambahkan judul kolom yang belum ada (Perangkat, dst.)
-  if (sh.getLastColumn() < HEADER.length) {
-    sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER])
-      .setFontWeight('bold').setBackground('#10638F').setFontColor('#FFFFFF');
-    sh.hideColumns(13); // User Agent (detail teknis)
-  }
+  rapikan_(sh);
   return sh;
+}
+
+// Sheet versi lama: pindahkan kode/kunci revisi ke Script Properties, lalu hapus kolom yang tidak dipakai.
+function rapikan_(sh) {
+  var lastCol = sh.getLastColumn();
+  if (lastCol < 1) return;
+  var judul = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
+  var buang = KOLOM_LAMA.some(function (k) { return judul.indexOf(k) >= 0; });
+  var kurang = HEADER.some(function (k) { return judul.indexOf(k) < 0; });
+  if (!buang && !kurang) return;
+
+  var iKode = judul.indexOf('Kode'), iKunci = judul.indexOf('Kunci Revisi'), last = sh.getLastRow();
+  if (iKode >= 0 && iKunci >= 0 && last >= 2) {
+    var rows = sh.getRange(2, 1, last - 1, lastCol).getDisplayValues(), simpan = {};
+    rows.forEach(function (r) {
+      if (r[iKode] && r[iKunci]) simpan['rev_' + r[iKode]] = JSON.stringify({ nomor: r[0], kunci: r[iKunci] });
+    });
+    if (Object.keys(simpan).length) PropertiesService.getScriptProperties().setProperties(simpan);
+  }
+  for (var c = judul.length - 1; c >= 0; c--) {
+    if (KOLOM_LAMA.indexOf(judul[c]) >= 0) sh.deleteColumn(c + 1);
+  }
+  if (sh.getLastColumn() < HEADER.length) {
+    sh.getRange(1, sh.getLastColumn() + 1, 1, HEADER.length - sh.getLastColumn())
+      .setValues([HEADER.slice(sh.getLastColumn())]);
+  }
+  sh.showColumns(1, sh.getMaxColumns());
+  gayaHeader_(sh);
+}
+
+function gayaHeader_(sh) {
+  sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER])
+    .setFontWeight('bold').setBackground('#10638F').setFontColor('#FFFFFF');
+  sh.getRange('B:B').setNumberFormat('@');
+  sh.getRange('F:F').setNumberFormat('dd/mm/yyyy hh:mm');
+  sh.hideColumns(8); // User Agent (detail teknis)
 }
 
 function entri_(nomor, d, waktu, kode, kunci) {
