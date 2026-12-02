@@ -27,13 +27,31 @@
   const IPHONE = { '320x568': 'SE 1st/5s', '375x667': 'SE/6/7/8', '414x736': '6/7/8 Plus', '375x812': 'X/XS/11 Pro/12 mini/13 mini',
     '414x896': 'XR/XS Max/11/11 Pro Max', '390x844': '12/13/14', '393x852': '14 Pro/15/15 Pro/16', '428x926': '12/13 Pro Max/14 Plus',
     '430x932': '14 Pro Max/15 Plus/15 Pro Max/16 Plus', '402x874': '16 Pro', '440x956': '16 Pro Max' };
+  // Kode model Samsung -> nama pasaran (mis. SM-A556E -> Galaxy A55 5G).
+  function namaSamsung(kode) {
+    let x;
+    if ((x = kode.match(/^SM-([AM])(\d)(\d)(\d)/))) return `Galaxy ${x[1]}${x[2]}${x[3]}${x[4] === '7' ? 's' : ''}${x[4] === '6' ? ' 5G' : ''}`;
+    if ((x = kode.match(/^SM-S9([0-3])(\d)/))) return `Galaxy S${22 + Number(x[1])}${{ 6: '+', 7: '+', 8: ' Ultra' }[x[2]] || ''}`;
+    if ((x = kode.match(/^SM-S7([1-3])1/))) return `Galaxy S${22 + Number(x[1])} FE`;
+    if ((x = kode.match(/^SM-F9([2-6])6/))) return `Galaxy Z Fold${Number(x[1]) + 1}`;
+    if ((x = kode.match(/^SM-F7([1-4])1/))) return `Galaxy Z Flip${Number(x[1]) + 2}`;
+    if ((x = kode.match(/^SM-X(\d)/))) return 'Galaxy Tab';
+    return '';
+  }
   function merek(model) { for (const [re, m] of MEREK) if (re.test(model)) return m; return ''; }
   async function infoPerangkat() {
     const ua = navigator.userAgent || '';
     let os = 'Tidak diketahui', model = '', browser = 'Browser lain';
     const m = (re) => (ua.match(re) || [])[1];
-    if (/iPhone/.test(ua)) { const w = Math.min(screen.width, screen.height), h = Math.max(screen.width, screen.height); model = IPHONE[w + 'x' + h] ? 'iPhone ' + IPHONE[w + 'x' + h] : 'iPhone'; os = 'iOS ' + (m(/OS (\d+[_\d]*)/) || '').replace(/_/g, '.'); }
-    else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) { model = 'iPad'; os = 'iPadOS ' + ((m(/OS (\d+[_\d]*)/) || m(/Version\/([\d.]+)/) || '')).replace(/_/g, '.'); }
+    // Sejak iOS 26, versi di User-Agent dibekukan di 18.x; versi asli ada di "Version/26.x" (Safari).
+    const versiApple = () => {
+      const osv = (m(/OS (\d+[_\d]*) like Mac/) || '').replace(/_/g, '.');
+      const ver = m(/Version\/(\d+(?:\.\d+)?)/);
+      if (ver && Number(ver.split('.')[0]) >= 26) return ver;
+      return osv || ver || '';
+    };
+    if (/iPhone/.test(ua)) { const w = Math.min(screen.width, screen.height), h = Math.max(screen.width, screen.height); model = IPHONE[w + 'x' + h] ? 'iPhone ' + IPHONE[w + 'x' + h] : 'iPhone'; os = 'iOS ' + versiApple(); }
+    else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) { model = 'iPad'; os = 'iPadOS ' + versiApple(); }
     else if (/Android/.test(ua)) { os = 'Android ' + (m(/Android ([\d.]+)/) || ''); const raw = m(/Android [\d.]+; ([^;)]+?)(?: Build|\))/); if (raw && raw !== 'K') model = raw.trim(); }
     else if (/Windows NT/.test(ua)) { os = 'Windows'; model = 'Komputer'; }
     else if (/Mac OS X/.test(ua)) { os = 'macOS'; model = 'Mac'; }
@@ -56,7 +74,9 @@
     } catch { /* tidak didukung */ }
     if (/Android/.test(os) && !model) model = 'HP Android';
     const b = merek(model);
-    const namaModel = b && !model.toLowerCase().startsWith(b.toLowerCase()) ? `${b} ${model}` : model;
+    let namaModel = b && !model.toLowerCase().startsWith(b.toLowerCase()) ? `${b} ${model}` : model;
+    const sam = b === 'Samsung' ? namaSamsung(model) : '';
+    if (sam) namaModel = `Samsung ${sam} (${model})`;
     const layar = `${screen.width}x${screen.height}`;
     return { perangkat: [namaModel, os.trim(), browser].filter(Boolean).join(' · '), layar, ua: ua.slice(0, 400) };
   }
