@@ -265,23 +265,32 @@ function buatCsv(sep) {
   return '\uFEFF' + [HEADER, ...rows].map((r) => r.map((v) => csvCell(v, sep)).join(sep)).join('\r\n') + '\r\n';
 }
 let csvTimer = null;
+let csvUlang = null;
 const csvGagal = new Set();
 function tulisFile(target, isi) {
   const tmp = target + '.tmp';
   try {
     fs.writeFileSync(tmp, isi);
-    fs.renameSync(tmp, target);
+    try {
+      fs.renameSync(tmp, target);
+    } catch (eRename) {
+      // folder bersama (mis. HR) sering tidak mengizinkan ganti nama/hapus, tapi boleh menimpa isi
+      fs.writeFileSync(target, isi);
+      try { fs.unlinkSync(tmp); } catch { /* biarkan */ }
+      log('DEBUG', 'Rekap CSV ditimpa langsung (rename ditolak)', { file: target, error: eRename.message });
+    }
     return true;
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch { /* tidak ada */ }
-    // biasanya karena file sedang dibuka di Excel
-    log('WARN', 'Rekap CSV belum bisa ditulis, dicoba lagi 30 detik', { file: target, error: e.message });
+    const sebab = /EBUSY|EPERM|EACCES/.test(e.code || '') ? 'file sedang dibuka (Excel) atau folder tidak boleh ditulis' : 'galat lain';
+    log('WARN', 'Rekap CSV belum bisa ditulis, dicoba lagi 30 detik', { file: target, sebab, error: e.message });
     return false;
   }
 }
 function tulisRekap() {
   // digabung (debounce) supaya kiriman beruntun tidak menulis file berkali-kali
   clearTimeout(csvTimer);
+  clearTimeout(csvUlang);
   csvTimer = setTimeout(() => {
     const isi = buatCsv(cfg.csvSeparator);
     let gagal = false;
@@ -289,7 +298,7 @@ function tulisRekap() {
       if (tulisFile(target, isi)) { csvGagal.delete(target); log('DEBUG', 'Rekap CSV diperbarui', { file: target }); }
       else { csvGagal.add(target); gagal = true; }
     }
-    if (gagal) setTimeout(tulisRekap, 30000);
+    if (gagal) csvUlang = setTimeout(tulisRekap, 30000);
   }, 500);
 }
 
