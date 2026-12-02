@@ -338,7 +338,7 @@ const server = http.createServer(async (req, res) => {
 
     // Alamat utama dibuka di browser: arahkan ke halaman form
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      res.writeHead(302, { Location: cfg.formUrl, 'Cache-Control': 'no-store' });
+      res.writeHead(302, { Location: cfg.formUrl + url.search, 'Cache-Control': 'no-store' });  // ?k= dari QR ikut terbawa
       return res.end();
     }
 
