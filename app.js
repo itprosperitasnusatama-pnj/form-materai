@@ -4,12 +4,10 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const cfg = window.MATERAI_CONFIG || {};
-  const HARGA = 10000;
   let sending = false;
   let editing = null;    // { kode, kunci, nomorSurat } saat merevisi
   let lastEntry = null;  // entri terakhir di layar selesai (termasuk kunci revisi)
 
-  const rupiah = (n) => 'Rp' + Number(n || 0).toLocaleString('id-ID');
   const angka = (n) => Number(n || 0).toLocaleString('id-ID');
   function todayLocal() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   function fmtTanggal(ymd) { if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || '')) return '-'; const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }); }
@@ -104,11 +102,6 @@
   $('tanggal').max = todayLocal();
   try { const n = store() && store().getItem('materai.nama'); if (n) $('nama').value = n; } catch { /* abaikan */ }
 
-  function syncJumlah() {
-    const v = Number($('jumlah').value);
-    $('nilai').textContent = Number.isInteger(v) && v > 0 ? `${angka(v)} lembar × Rp10.000 = ${rupiah(v * HARGA)}` : 'Materai Rp10.000 per lembar';
-  }
-  $('jumlah').addEventListener('input', syncJumlah);
 
   function showErr(name, msg) { const f = document.querySelector(`[data-field="${name}"]`); if (!f) return; f.classList.add('invalid'); f.querySelector('.error-text').textContent = msg; }
   function clearErr(name) { const f = document.querySelector(`[data-field="${name}"]`); if (!f) return; f.classList.remove('invalid'); f.querySelector('.error-text').textContent = ''; }
@@ -120,7 +113,6 @@
     $('form').reset();
     $('tanggal').value = todayLocal();
     if (keepNama) $('nama').value = nama;
-    syncJumlah();
     FIELDS.forEach(clearErr);
   }
   function showForm() { $('donePane').hidden = true; $('formPane').hidden = false; window.scrollTo({ top: 0 }); }
@@ -130,7 +122,7 @@
     $('dWaktu').textContent = fmtWaktu(e.waktu) + ' WIB';
     $('dNama').textContent = e.nama;
     $('dTanggal').textContent = fmtTanggal(e.tanggal);
-    $('dJumlah').textContent = `${angka(e.jumlah)} lembar · ${rupiah(e.jumlah * HARGA)}`;
+    $('dJumlah').textContent = `${angka(e.jumlah)} lembar`;
     $('dKeperluan').textContent = e.keperluan;
     $('doneBadge').textContent = revisi ? 'Revisi tersimpan' : 'Data tersimpan';
     $('doneTitle').textContent = revisi ? 'Perubahan Berhasil Disimpan!' : 'Terima Kasih Telah Mengisi Formulir!';
@@ -148,7 +140,7 @@
     if (!lastEntry) return;
     $('tanggal').value = lastEntry.tanggal; $('nama').value = lastEntry.nama;
     $('keperluan').value = lastEntry.keperluan; $('jumlah').value = lastEntry.jumlah;
-    syncJumlah(); setEditing(lastEntry); note($('formNote'), '', ''); showForm();
+    setEditing(lastEntry); note($('formNote'), '', ''); showForm();
     $('keperluan').focus();
   });
   $('newBtn').addEventListener('click', () => { setEditing(null); resetForm(true); note($('formNote'), '', ''); showForm(); });
@@ -203,5 +195,5 @@
   });
 
   if (!cfg.scriptUrl) note($('formNote'), '', 'Mode uji: alamat penyimpanan belum diatur, form belum bisa mengirim.');
-  syncJumlah();
+ 
 })();

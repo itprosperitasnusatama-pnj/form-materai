@@ -146,7 +146,8 @@ input:focus,textarea:focus{outline:2px solid var(--brand);outline-offset:0;borde
 input[readonly]{background:var(--surface-2);color:var(--brand-ink);font-family:var(--font-mono);font-weight:700;cursor:default}
 .error-text{font-size:13px;color:var(--err);margin-top:5px}
 .error-text:empty{display:none}
-.nilai{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+input[type=number]{-moz-appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:48px;border:1px solid var(--brand);background:var(--brand);color:var(--on-brand);border-radius:10px;padding:10px 20px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
 .btn:hover{background:var(--brand-strong);border-color:var(--brand-strong)}
 .btn.ghost{background:var(--surface);color:var(--brand)}
@@ -242,9 +243,8 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding-block:8px 24p
             <div class="error-text"></div>
           </div>
           <div class="field" data-field="jumlah">
-            <label for="jumlah">Berapa banyak? <span class="req">*</span></label>
+            <label for="jumlah">Jumlah Materai <span class="req">*</span></label>
             <input type="number" id="jumlah" min="1" max="1000" step="1" inputmode="numeric" pattern="[0-9]*" required placeholder="Jumlah lembar">
-            <div class="nilai" id="nilai">Materai Rp10.000 per lembar</div>
             <div class="error-text"></div>
           </div>
           <button type="submit" class="btn submit" id="submitBtn">Kirim</button>
