@@ -44,6 +44,7 @@ const DEFAULTS = {
   rateLimitPerMenit: 30,
   trustCloudflare: true,        // pakai header CF-Connecting-IP untuk IP asli
   kodeSurat: 'PNJ-MTR',
+  formUrl: 'https://itprosperitasnusatama-pnj.github.io/form-materai/',
   kodeQr: '',                   // isi = perangkat di luar kantor bisa masuk lewat scan QR (link ?k=<kodeQr>)
   ipKantor: ['auto'],           // IP publik kantor yang boleh buka form langsung lewat link. 'auto' = IP publik server ini
   hanyaKantor: true,            // true = di luar IP kantor wajib kode QR (tanpa kodeQr = tertutup untuk luar kantor)
@@ -334,6 +335,12 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!cors(req, res)) { log('WARN', 'Origin ditolak', { origin: req.headers.origin, ip }); return send(res, 403, { ok: false, pesan: 'Asal permintaan tidak diizinkan.' }); }
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    // Alamat utama dibuka di browser: arahkan ke halaman form
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+      res.writeHead(302, { Location: cfg.formUrl, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return send(res, 200, { ok: true, layanan: 'form-materai', waktu: new Date().toISOString(), jumlahData: q.semua.all().length });
