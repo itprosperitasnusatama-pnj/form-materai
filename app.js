@@ -80,18 +80,20 @@
   }
 
   async function kirim(payload) {
-    if (!cfg.scriptUrl) throw new Error('Alamat penyimpanan belum diatur. Hubungi Help Desk IT.');
+    const url = cfg.apiUrl || cfg.scriptUrl;
+    if (!url) throw new Error('Alamat penyimpanan belum diatur. Hubungi Help Desk IT.');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs || 30000);
     let res;
     try {
-      // text/plain agar tidak memicu preflight CORS di Apps Script
-      res = await fetch(cfg.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), signal: ctrl.signal, redirect: 'follow' });
+      // text/plain agar tidak memicu preflight CORS (berlaku untuk server sendiri maupun Apps Script)
+      res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), signal: ctrl.signal, redirect: 'follow' });
     } catch (e) {
       throw new Error(e.name === 'AbortError' ? 'Server tidak merespons. Coba lagi.' : 'Tidak bisa terhubung. Periksa koneksi internet lalu coba lagi.');
     } finally { clearTimeout(timer); }
     let data = null;
     try { data = await res.json(); } catch { /* bukan JSON */ }
+    if (data && data.ok === false) { const e = new Error(data.pesan || 'Gagal menyimpan.'); e.details = data.kesalahan; throw e; }
     if (!res.ok || !data) throw new Error('Server membalas tidak terduga. Coba lagi.');
     if (!data.ok) { const e = new Error(data.pesan || 'Gagal menyimpan.'); e.details = data.kesalahan; throw e; }
     return data;
