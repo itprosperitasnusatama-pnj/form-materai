@@ -1,0 +1,115 @@
+/**
+ * Form Pengambilan Materai - penyimpanan ke Google Sheet.
+ * Deploy sebagai Web App: Execute as = Me, Who has access = Anyone.
+ * Sheet "Pengambilan" dibuat otomatis pada kiriman pertama.
+ */
+var SHEET_NAME = 'Pengambilan';
+var HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Nilai (Rp)',
+              'Waktu Kirim', 'Waktu Revisi', 'Kode', 'Kunci Revisi'];
+var HARGA = 10000;
+var ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+var TZ = 'Asia/Jakarta';
+
+function doGet() {
+  return json_({ ok: true, layanan: 'form-materai', waktu: new Date().toISOString() });
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var body;
+    try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
+    catch (err) { return json_({ ok: false, pesan: 'Data tidak valid' }); }
+
+    var v = validate_(body);
+    if (v.errors) return json_({ ok: false, pesan: 'Periksa kembali isian form', kesalahan: v.errors });
+
+    if (!lock.tryLock(15000)) return json_({ ok: false, pesan: 'Server sibuk, coba lagi beberapa detik lagi.' });
+    var sheet = sheet_();
+
+    if (body.aksi === 'revisi') return json_(revisi_(sheet, body, v.data));
+    return json_(baru_(sheet, v.data));
+  } catch (err) {
+    console.error(err && err.stack || err);
+    return json_({ ok: false, pesan: 'Terjadi kesalahan di server. Coba lagi.' });
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) { /* belum terkunci */ }
+  }
+}
+
+function baru_(sheet, d) {
+  var tahun = d.tanggal.slice(0, 4);
+  var bulan = Number(d.tanggal.slice(5, 7));
+  var props = PropertiesService.getScriptProperties();
+  var key = 'urut_' + tahun;
+  var n = Number(props.getProperty(key) || 0) + 1;
+  props.setProperty(key, String(n));
+
+  var nomor = pad3_(n) + '/PNJ-MTR/' + ROMAWI[bulan - 1] + '/' + tahun;
+  var now = new Date();
+  var kode = 'MT-' + Utilities.formatDate(now, TZ, 'yyyyMMdd') + '-' + Utilities.getUuid().slice(0, 6).toUpperCase();
+  var kunci = Utilities.getUuid();
+  sheet.appendRow([nomor, d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, d.jumlah * HARGA,
+                   now, '', kode, kunci]);
+  return { ok: true, data: entri_(nomor, d, now.toISOString(), kode, kunci) };
+}
+
+function revisi_(sheet, body, d) {
+  var kode = String(body.kode || ''), kunci = String(body.kunci || '');
+  if (!kode || !kunci) return { ok: false, pesan: 'Data revisi tidak lengkap.' };
+  var last = sheet.getLastRow();
+  if (last < 2) return { ok: false, pesan: 'Data yang direvisi tidak ditemukan.' };
+  var rows = sheet.getRange(2, 1, last - 1, HEADER.length).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i][8] === kode) {
+      if (rows[i][9] !== kunci) return { ok: false, pesan: 'Revisi ditolak: kunci tidak cocok.' };
+      var now = new Date();
+      var r = i + 2;
+      sheet.getRange(r, 2, 1, 5).setValues([[d.tanggal, safe_(d.nama), safe_(d.keperluan), d.jumlah, d.jumlah * HARGA]]);
+      sheet.getRange(r, 8).setValue(now);
+      return { ok: true, data: entri_(rows[i][0], d, now.toISOString(), kode, kunci) };
+    }
+  }
+  return { ok: false, pesan: 'Data yang direvisi tidak ditemukan. Mungkin sudah dihapus admin.' };
+}
+
+function validate_(b) {
+  var errors = {}, d = {};
+  var t = String(b.tanggal || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t) || isNaN(new Date(t + 'T00:00:00Z'))) errors.tanggal = 'Tanggal pengambilan wajib diisi';
+  else {
+    var today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    if (t > today) errors.tanggal = 'Tanggal tidak boleh di masa depan'; else d.tanggal = t;
+  }
+  var nama = String(b.nama || '').trim();
+  if (nama.length < 2 || nama.length > 100) errors.nama = 'Nama wajib diisi (maks. 100 karakter)'; else d.nama = nama;
+  var kep = String(b.keperluan || '').trim();
+  if (kep.length < 3 || kep.length > 500) errors.keperluan = 'Keperluan wajib diisi (maks. 500 karakter)'; else d.keperluan = kep;
+  var j = Number(b.jumlah);
+  if (!(j % 1 === 0) || j < 1 || j > 1000) errors.jumlah = 'Jumlah materai harus 1 sampai 1000'; else d.jumlah = j;
+  return Object.keys(errors).length ? { errors: errors } : { data: d };
+}
+
+function sheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_NAME);
+    sh.appendRow(HEADER);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, HEADER.length).setFontWeight('bold').setBackground('#10638F').setFontColor('#FFFFFF');
+    sh.getRange('B:B').setNumberFormat('@');
+    sh.getRange('G:H').setNumberFormat('dd/mm/yyyy hh:mm');
+    sh.getRange('F:F').setNumberFormat('"Rp"#,##0');
+    sh.hideColumns(10); // Kunci Revisi
+  }
+  return sh;
+}
+
+function entri_(nomor, d, waktu, kode, kunci) {
+  return { nomorSurat: nomor, tanggal: d.tanggal, nama: d.nama, keperluan: d.keperluan, jumlah: d.jumlah, waktu: waktu, kode: kode, kunci: kunci };
+}
+// Cegah isian dibaca sebagai rumus di Sheet
+function safe_(s) { return /^[=+\-@]/.test(s) ? "'" + s : s; }
+function pad3_(n) { return ('00' + n).slice(-3); }
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
