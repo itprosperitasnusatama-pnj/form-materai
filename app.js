@@ -84,9 +84,18 @@
   // jadi link yang disalin dari browser tidak membawa kodenya. Pengecekan sebenarnya di server.
   function sesi() { try { return window.sessionStorage; } catch { return null; } }
   let aksesQr = '';
+  let sumber = 'github';  // qr | domain | github, dicatat di kolom "Akses Lewat"
   (function ambilKode() {
     const u = new URL(location.href);
     const k = (u.searchParams.get('k') || '').trim();
+    const dari = u.searchParams.get('dari');
+    try {
+      if (k) sumber = 'qr';
+      else if (dari === 'domain') sumber = 'domain';
+      else sumber = (sesi() && sesi().getItem('materai.sumber')) || 'github';
+      sesi() && sesi().setItem('materai.sumber', sumber);
+    } catch { /* abaikan */ }
+    if (dari) { u.searchParams.delete('dari'); if (!k) history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }
     if (k) {
       aksesQr = k.slice(0, 64);
       try { sesi() && sesi().setItem('materai.k', aksesQr); } catch { /* abaikan */ }
@@ -227,6 +236,7 @@
       const payload = revisi ? Object.assign({ aksi: 'revisi', kode: editing.kode, kunci: editing.kunci }, d) : Object.assign({ aksi: 'baru' }, d);
       payload.perangkat = perangkat;
       payload.k = aksesQr;
+      payload.sumber = sumber;
       const res = await kirim(payload);
       try { store() && store().setItem('materai.nama', d.nama); } catch { /* abaikan */ }
       note($('formNote'), '', '');

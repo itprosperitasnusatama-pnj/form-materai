@@ -123,12 +123,16 @@ db.exec(`
     UNIQUE (tahun, urut)
   );
 `);
+// Kolom tambahan untuk database versi lama
+const kolom = db.prepare('PRAGMA table_info(pengambilan)').all().map((c) => c.name);
+if (!kolom.includes('akses')) db.exec('ALTER TABLE pengambilan ADD COLUMN akses TEXT');
+
 const q = {
   maxUrut: db.prepare('SELECT COALESCE(MAX(urut), 0) AS n FROM pengambilan WHERE tahun = ?'),
-  insert: db.prepare(`INSERT INTO pengambilan (nomor_surat, tahun, urut, tanggal, nama, keperluan, jumlah, waktu_kirim, perangkat, user_agent, ip, kode, kunci_hash)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+  insert: db.prepare(`INSERT INTO pengambilan (nomor_surat, tahun, urut, tanggal, nama, keperluan, jumlah, waktu_kirim, perangkat, user_agent, ip, kode, kunci_hash, akses)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   byKode: db.prepare('SELECT * FROM pengambilan WHERE kode = ?'),
-  update: db.prepare(`UPDATE pengambilan SET tanggal = ?, nama = ?, keperluan = ?, jumlah = ?, waktu_revisi = ?, perangkat = ?, user_agent = ?, ip = ? WHERE id = ?`),
+  update: db.prepare(`UPDATE pengambilan SET tanggal = ?, nama = ?, keperluan = ?, jumlah = ?, waktu_revisi = ?, perangkat = ?, user_agent = ?, ip = ?, akses = ? WHERE id = ?`),
   semua: db.prepare('SELECT * FROM pengambilan ORDER BY id')
 };
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
@@ -166,7 +170,7 @@ function baru(d, dev, ip) {
   try {
     const urut = q.maxUrut.get(tahun).n + 1;
     nomor = `${String(urut).padStart(3, '0')}/${cfg.kodeSurat}/${ROMAWI[bulan - 1]}/${tahun}`;
-    q.insert.run(nomor, tahun, urut, d.tanggal, d.nama, d.keperluan, d.jumlah, now.toISOString(), dev.perangkat, dev.ua, ip, kode, sha256(kunci));
+    q.insert.run(nomor, tahun, urut, d.tanggal, d.nama, d.keperluan, d.jumlah, now.toISOString(), dev.perangkat, dev.ua, ip, kode, sha256(kunci), dev.akses);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   log('INFO', 'Data baru', { nomor, kode, ip });
@@ -183,7 +187,7 @@ function revisi(body, d, dev, ip) {
     return { status: 403, body: { ok: false, pesan: 'Revisi ditolak: kunci tidak cocok.' } };
   }
   const now = new Date();
-  q.update.run(d.tanggal, d.nama, d.keperluan, d.jumlah, now.toISOString(), dev.perangkat, dev.ua, ip, row.id);
+  q.update.run(d.tanggal, d.nama, d.keperluan, d.jumlah, now.toISOString(), dev.perangkat, dev.ua, ip, dev.akses, row.id);
   log('INFO', 'Data direvisi', { nomor: row.nomor_surat, kode, ip });
   return { status: 200, body: { ok: true, data: entri(row.nomor_surat, d, now.toISOString(), kode, kunci) } };
 }
@@ -242,8 +246,14 @@ function cekQr(k, req, ip) {
   return { ok: true, wajib: true, valid, pesan: valid ? undefined : 'Dari luar jaringan kantor, form hanya bisa dibuka dengan scan QR code di meja pengambilan materai.' };
 }
 
+// Lewat mana pengisi membuka form: dari halaman (sumber) + hasil cek IP kantor
+function labelAkses(sumber, akses) {
+  const nama = { qr: 'Scan QR', domain: 'Link domain', github: 'Link GitHub' }[String(sumber || '')] || 'Tidak diketahui';
+  return akses.kantor ? `${nama} · jaringan kantor` : `${nama} · luar kantor`;
+}
+
 // ---------- CSV ----------
-const HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Waktu Kirim', 'Perangkat', 'User Agent'];
+const HEADER = ['Nomor Surat', 'Tanggal Pengambilan', 'Nama', 'Keperluan', 'Jumlah', 'Waktu Kirim', 'Akses Lewat', 'Perangkat', 'User Agent'];
 function csvCell(v, sep) {
   let s = v == null ? '' : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;                       // cegah dibaca sebagai rumus Excel
@@ -251,7 +261,7 @@ function csvCell(v, sep) {
 }
 function buatCsv(sep) {
   const rows = q.semua.all().map((r) => [r.nomor_surat, r.tanggal, r.nama, r.keperluan, r.jumlah,
-    waktuLokal(new Date(r.waktu_kirim)), r.perangkat, r.user_agent]);
+    waktuLokal(new Date(r.waktu_kirim)), r.akses || '', r.perangkat, r.user_agent]);
   return '\uFEFF' + [HEADER, ...rows].map((r) => r.map((v) => csvCell(v, sep)).join(sep)).join('\r\n') + '\r\n';
 }
 let csvTimer = null;
@@ -338,7 +348,10 @@ const server = http.createServer(async (req, res) => {
 
     // Alamat utama dibuka di browser: arahkan ke halaman form
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      res.writeHead(302, { Location: cfg.formUrl + url.search, 'Cache-Control': 'no-store' });  // ?k= dari QR ikut terbawa
+      const tujuan = new URL(cfg.formUrl);
+      url.searchParams.forEach((v, k) => tujuan.searchParams.set(k, v));
+      tujuan.searchParams.set('dari', 'domain');
+      res.writeHead(302, { Location: tujuan.href, 'Cache-Control': 'no-store' });  // ?k= dari QR ikut terbawa
       return res.end();
     }
 
@@ -361,6 +374,7 @@ const server = http.createServer(async (req, res) => {
       const v = validate(body);
       if (v.errors) return send(res, 422, { ok: false, pesan: 'Periksa kembali isian form', kesalahan: v.errors });
       const dev = perangkat(body.perangkat);
+      dev.akses = labelAkses(body.sumber, akses);
       if (body.aksi === 'revisi') { const r = revisi(body, v.data, dev, ip); if (r.body.ok) tulisRekap(); return send(res, r.status, r.body); }
       const r = baru(v.data, dev, ip); tulisRekap(); return send(res, 200, r);
     }
